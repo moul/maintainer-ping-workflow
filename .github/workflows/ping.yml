@@ -1,0 +1,45 @@
+name: maintainer-ping
+
+on:
+  workflow_call:
+    inputs:
+      service_url:
+        description: "Base URL of the maintainer-ping Worker (no trailing slash)."
+        required: true
+        type: string
+    secrets:
+      DISPATCH_TOKEN:
+        description: "Bearer token configured on the maintainer-ping Worker."
+        required: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: |
+      (github.event.action == 'labeled' && github.event.label.name == 'needs-moul') ||
+      (github.event.action == 'opened' && contains(github.event.issue.body, '@moul')) ||
+      (github.event.action == 'opened' && contains(github.event.pull_request.body, '@moul')) ||
+      (github.event.action == 'created' && contains(github.event.comment.body, '@moul')) ||
+      (github.event.action == 'submitted' && contains(github.event.review.body, '@moul'))
+    steps:
+      - name: Dispatch ping
+        env:
+          SERVICE_URL: ${{ inputs.service_url }}
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          TITLE: ${{ github.event.issue.title || github.event.pull_request.title || 'ping' }}
+          URL:   ${{ github.event.issue.html_url || github.event.pull_request.html_url || github.event.comment.html_url || github.event.review.html_url }}
+          REASON: ${{ github.event.action == 'labeled' && format('labeled {0}', github.event.label.name) || '@moul mentioned' }}
+        run: |
+          jq -n \
+            --arg repo "$REPO" \
+            --arg title "$TITLE" \
+            --arg url "$URL" \
+            --arg reason "$REASON" \
+            --arg actor "$ACTOR" \
+            '{repo:$repo,title:$title,url:$url,reason:$reason,actor:$actor}' \
+          | curl -fsS -X POST "$SERVICE_URL/dispatch" \
+              -H "Authorization: Bearer $DISPATCH_TOKEN" \
+              -H "content-type: application/json" \
+              --data-binary @-
